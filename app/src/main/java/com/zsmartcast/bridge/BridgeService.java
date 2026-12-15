@@ -20,9 +20,9 @@ public class BridgeService extends Service {
   if(running)return START_NOT_STICKY;
   running=true;ready=false;status="Starting bridge...";url="";
   final String src=i.getStringExtra("source");final boolean audio=i.getBooleanExtra("audio",true);
-  worker=new Thread(()->runBridge(src,audio),"cast-worker");worker.start();return START_NOT_STICKY;
+  final android.net.Uri video=i.getData();worker=new Thread(()->runBridge(src,audio,video),"cast-worker");worker.start();return START_NOT_STICKY;
  }
- private void runBridge(String src,boolean audio){
+ private void runBridge(String src,boolean audio,android.net.Uri video){
   File dir=null;
   try{
    URI uri=new URI(src);InetAddress ip=InetAddress.getByName(uri.getHost());
@@ -34,15 +34,43 @@ public class BridgeService extends Service {
    clients=new ThreadPoolExecutor(2,4,10,TimeUnit.SECONDS,new ArrayBlockingQueue<>(12));
    final File served=dir;new Thread(()->{while(running){try{Socket c=s.accept();try{clients.execute(()->serve(c,served));}catch(RejectedExecutionException ex){c.close();}}catch(IOException ex){break;}}},"hls-http").start();
    url="http://"+ip.getHostAddress()+":8090/screen.m3u8";
-   List<String> args=new ArrayList<>(Arrays.asList(bin.getAbsolutePath(),"-hide_banner","-loglevel","warning","-nostdin","-y","-rtsp_transport","tcp","-i",src,"-map","0:v:0","-c:v","copy"));
-   if(audio)Collections.addAll(args,"-map","0:a:0?","-c:a","aac","-b:a","96k");else args.add("-an");
-   Collections.addAll(args,"-f","hls","-hls_time","2","-hls_list_size","5","-hls_delete_threshold","2","-hls_flags","delete_segments+temp_file","-hls_segment_filename","seg%06d.ts","screen.m3u8");
+   List<String> args=new ArrayList<>(Arrays.asList(bin.getAbsolutePath(),"-hide_banner","-loglevel","warning","-nostdin","-y"));
+   File input=null;
+   if(video==null)Collections.addAll(args,"-rtsp_transport","tcp","-i",src);
+   else{
+    status="Preparing selected local video...";
+    if(!"content".equals(video.getScheme()))throw new IOException("Choose a local video using the Android picker");
+    android.media.MediaExtractor extractor=new android.media.MediaExtractor();
+    boolean compatible=false;
+    try{extractor.setDataSource(this,video,null);for(int n=0;n<extractor.getTrackCount();n++){String mime=extractor.getTrackFormat(n).getString(android.media.MediaFormat.KEY_MIME);if("video/avc".equals(mime))compatible=true;else if(mime!=null&&mime.startsWith("video/"))throw new IOException("Direct mode requires H.264 video");}}finally{extractor.release();}
+    if(!compatible)throw new IOException("Direct mode requires H.264 video");
+    input=new File(dir,"input.video");
+    long max=Math.min(1024L*1024*1024,Math.max(0L,(dir.getUsableSpace()-128L*1024*1024)/3));
+    try(InputStream in=getContentResolver().openInputStream(video);OutputStream out=new FileOutputStream(input)){
+     if(in==null)throw new IOException("Cannot open selected video");
+     byte[] buffer=new byte[65536];long total=0;int count;
+     while(running&&(count=in.read(buffer))!=-1){total+=count;if(total>max)throw new IOException("Video too large or insufficient storage (max 1 GB in this beta)");out.write(buffer,0,count);}
+    }
+    if(!running)return;
+    Collections.addAll(args,"-i",input.getAbsolutePath());
+   }
+   Collections.addAll(args,"-map","0:v:0","-c:v","copy");
+   if(audio)Collections.addAll(args,"-map","0:a:0?","-c:a","aac","-b:a",video==null?"96k":"192k");else args.add("-an");
+   Collections.addAll(args,"-f","hls","-hls_time","2");
+   if(video==null)Collections.addAll(args,"-hls_list_size","5","-hls_delete_threshold","2","-hls_flags","delete_segments+temp_file");
+   else Collections.addAll(args,"-hls_playlist_type","vod","-hls_flags","temp_file");
+   Collections.addAll(args,"-hls_segment_filename","seg%06d.ts","screen.m3u8");
    if(!running)return;
    proc=new ProcessBuilder(args).directory(dir).redirectErrorStream(true).start();
    if(!running){proc.destroy();return;}
    final Process p=proc;final StringBuilder errors=new StringBuilder();new Thread(()->{try(BufferedReader b=new BufferedReader(new InputStreamReader(p.getInputStream()))){String line;while((line=b.readLine())!=null){synchronized(errors){errors.append(line).append('\n');if(errors.length()>1500)errors.delete(0,errors.length()-1500);}}}catch(IOException ignored){}},"ffmpeg-log").start();
-   status="Waiting for HLS segments (keep ScreenStream running)...";File manifest=new File(dir,"screen.m3u8");
-   while(running&&p.isAlive()){if(manifest.isFile()&&manifest.length()>0){ready=true;status="HLS ready — test in VLC, then import M3U on TV.";}Thread.sleep(500);}
+   status=video==null?"Waiting for HLS segments (keep ScreenStream running)...":"Preparing video and AAC audio for TV...";File manifest=new File(dir,"screen.m3u8");
+   while(running&&p.isAlive()){if(video==null&&manifest.isFile()&&manifest.length()>0){ready=true;status="HLS ready — test in VLC, then import M3U on TV.";}Thread.sleep(500);}
+   if(running&&video!=null&&p.exitValue()==0&&manifest.isFile()&&manifest.length()>0){
+    if(input!=null)input.delete();ready=true;status="Video ready — play Z Smart Cast on TV from beginning.";
+    while(running)Thread.sleep(500);
+    return;
+   }
    if(running){String log;synchronized(errors){log=errors.toString();}throw new IOException("FFmpeg stopped. "+log);}
   }catch(Exception e){if(running)status="Error: "+e.getMessage();}
   finally{running=false;ready=false;url="";closeResources();if(dir!=null){File[] fs=dir.listFiles();if(fs!=null)for(File f:fs)f.delete();dir.delete();}stopSelf();}
