@@ -10,3 +10,6 @@ Start ScreenStream in RTSP server mode (H.264, AAC if available). In Z Smart Cas
 
 ## FFmpeg
 Upstream FFmpeg LGPL build, no GPL/nonfree options. Source and build instructions are in scripts/build-ffmpeg.sh; see https://ffmpeg.org/legal.html. FFmpeg license bundled by build script. Source project is beta; no guarantee of successful APK build or StarSat playback.
+
+## Direct Video Cast (beta)
+Stop any current cast. Enter the current Wi-Fi address of this phone in the RTSP address field (only its host is used for direct mode). Choose SELECT LOCAL VIDEO & CAST and pick a local H.264 video. ScreenStream is not required. The app remuxes the original H.264 video and encodes audio to AAC at 192 kbps, prepares a VOD HLS playlist on the phone, and serves it from the same local URL. Wait until Video ready, then play Z Smart Cast on the receiver. Beta limit: up to 1 GiB source, subject to available storage; temporary files are removed when stopped. Playback is controlled by the receiver, not synchronized to another player on the phone. Orientation metadata and receiver codec support may affect playback. Avoid sensitive media: use only a trusted private Wi-Fi. No port forwarding.
