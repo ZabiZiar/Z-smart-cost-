@@ -16,6 +16,7 @@ final class LiveTimeline {
   entries.addLast(new Entry(next++,f,seconds,cut,discs));if(cut)discs++;
   while(entries.size()>RETAIN)entries.removeFirst();
  }
+ synchronized long edge(){return next;}
  synchronized int size(){return entries.size();}
  synchronized String manifest(){
   List<Entry> all=new ArrayList<>(entries);int from=Math.max(0,all.size()-WINDOW);

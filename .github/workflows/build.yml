@@ -37,13 +37,13 @@ jobs:
       - name: Test live HLS timeline
         run: |
           mkdir -p /tmp/zcast-tests
-          javac -d /tmp/zcast-tests app/src/main/java/com/zsmartcast/bridge/LiveTimeline.java tests/LiveTimelineTest.java
+          javac -d /tmp/zcast-tests app/src/main/java/com/zsmartcast/bridge/LiveTimeline.java app/src/main/java/com/zsmartcast/bridge/CastHttp.java tests/LiveTimelineTest.java
           java -cp /tmp/zcast-tests com.zsmartcast.bridge.LiveTimelineTest
-      - name: Generate silent standby stream
+      - name: Restore verified standby stream
         run: |
-          command -v ffmpeg
           mkdir -p app/src/main/assets
-          ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=640x360:r=25 -f lavfi -i anullsrc=r=48000:cl=stereo -t 2 -c:v libx264 -profile:v baseline -pix_fmt yuv420p -g 50 -c:a aac -b:a 64k -f mpegts app/src/main/assets/idle.ts
+          base64 -d scripts/idle.ts.gz.b64 | gzip -dc > app/src/main/assets/idle.ts
+          echo '1e2c584169a5ca8ef810c077fb1a2a4a45b5e39c3859422ceb1004e05aaa5635  app/src/main/assets/idle.ts' | sha256sum -c -
       - name: Resolve Gradle plugin and compile Java first
         run: gradle :app:compileDebugJavaWithJavac --no-daemon
       - name: Build native FFmpeg
@@ -54,6 +54,7 @@ jobs:
         run: |
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep libffmpeg_exec.so
           unzip -l app/build/outputs/apk/debug/app-debug.apk | grep assets/idle.ts
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           cp app/build/outputs/apk/debug/app-debug.apk Z-Smart-Cast.apk
           sha256sum Z-Smart-Cast.apk > Z-Smart-Cast.apk.sha256
       - uses: actions/upload-artifact@v4

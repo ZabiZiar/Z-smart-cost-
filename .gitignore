@@ -3,3 +3,4 @@
 local.properties
 app/src/main/jniLibs/
 app/src/main/assets/FFmpeg-LGPL.txt
+app/src/main/assets/idle.ts
